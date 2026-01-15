@@ -11,13 +11,13 @@ import logging
 logging.basicConfig(level=logging.INFO)
 
 # ==========================================
-# 🌐 WEB SERVER (Render Compatible)
+# 🌐 WEB SERVER
 # ==========================================
 app = Flask(__name__)
 
 @app.route('/')
 def home():
-    return "✅ Wingo VIP Bot is Online!"
+    return "✅ Bot is Online!"
 
 def run_web():
     port = int(os.environ.get("PORT", 10000))
@@ -27,8 +27,9 @@ def run_web():
 # 🔧 CONFIGURATION
 # ==========================================
 API_TOKEN = "7709568330:AAFbHO6qxYYofEpvtVlFpXgXZP9qtr-dFlw"   # <--- টোকেন বসান
-CHANNEL_USERNAME = "@SH_tricks"     # <--- আপনার চ্যানেল
-OWNER_USERNAME = "@Suptho1"         # <--- আপনার আইডি
+CHANNEL_USERNAME = "@SH_tricks"
+OWNER_USERNAME = "@Suptho1"
+# API URL (New Source)
 API_URL = "https://draw.ar-lottery01.com/WinGo/WinGo_30S/GetHistoryIssuePage.json"
 
 WIN_STICKER_ID = "CAACAgIAAxkBAAELxall0z5q5q5q5q5q5q5q5q5q5q5q5" 
@@ -39,7 +40,7 @@ active_users = {}
 last_predictions = {}
 
 # ==========================================
-# 🧠 LOGIC
+# 🧠 LOGIC & API
 # ==========================================
 def analyze_prediction(history_list):
     try:
@@ -69,9 +70,16 @@ def fetch_data():
     try:
         timestamp = int(time.time() * 1000)
         url = f"{API_URL}?ts={timestamp}&page=1&size=10"
-        headers = {"User-Agent": "Mozilla/5.0 (Linux; Android 10; Mobile)"}
         
-        response = requests.get(url, headers=headers, timeout=10)
+        # 🔥 HEADERS FIX: রেন্ডার থেকে ব্লক এড়াতে এই হেডার জরুরি
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Linux; Android 13; SM-S908B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/112.0.0.0 Mobile Safari/537.36",
+            "Accept": "application/json, text/plain, */*",
+            "Referer": "https://wingo.com/",
+            "Origin": "https://wingo.com"
+        }
+        
+        response = requests.get(url, headers=headers, timeout=15)
         data = response.json()
         
         if 'data' in data and 'list' in data['data']:
@@ -86,50 +94,74 @@ def fetch_data():
             
             return issue, number, actual_raw, actual_show, pred_raw, pred_show, reason
         return None, None, None, None, None, None, None
-    except: return None, None, None, None, None, None, None
+    except Exception as e:
+        print(f"API Error: {e}")
+        return None, None, None, None, None, None, None
 
 # ==========================================
 # 🔄 AUTO LOOP
 # ==========================================
 def run_auto_prediction(chat_id):
     last_processed_issue = None
+    
     if not active_users.get(chat_id, False): return
 
-    bot.send_message(chat_id, "🚀 **Auto Loop Started!**\nScanning Market...")
+    bot.send_message(chat_id, "🚀 **Auto Loop Started!**\nScanning Market... (Wait 10s)", parse_mode='Markdown')
     
     while active_users.get(chat_id, False):
         try:
             issue, number, actual_raw, actual_show, pred_raw, pred_show, reason = fetch_data()
             
-            if issue and issue != last_processed_issue:
-                # Win/Loss Check
-                if chat_id in last_predictions:
-                    saved_pred = last_predictions[chat_id]
-                    if saved_pred == actual_raw:
-                        try: bot.send_sticker(chat_id, WIN_STICKER_ID)
-                        except: bot.send_message(chat_id, "🏆 WIN!")
-                    else:
-                        try: bot.send_sticker(chat_id, LOSS_STICKER_ID)
-                        except: bot.send_message(chat_id, "💔 LOSS!")
+            if issue:
+                # প্রথমবার রান করলে বা নতুন রেজাল্ট আসলে মেসেজ দিবে
+                if issue != last_processed_issue:
+                    
+                    # Win/Loss Check (শুধু যদি আগের ডাটা থাকে)
+                    if chat_id in last_predictions and last_processed_issue is not None:
+                        saved_pred = last_predictions[chat_id]
+                        if saved_pred == actual_raw:
+                            try: bot.send_sticker(chat_id, WIN_STICKER_ID)
+                            except: bot.send_message(chat_id, "🏆 WIN!")
+                        else:
+                            try: bot.send_sticker(chat_id, LOSS_STICKER_ID)
+                            except: bot.send_message(chat_id, "💔 LOSS!")
+                    
+                    next_issue = int(issue) + 1
+                    
+                    # 🔥 FORMAT FIX: Markdown এর সমস্যা এড়াতে স্পেশাল ক্যারেক্টার সরানো হলো
+                    msg_text = f"""
+━━━━━━━━━━━━━━━━━━
+🎰 *WINGO VIP PREDICTOR*
+━━━━━━━━━━━━━━━━━━
+🆔 *Issue:* `{issue}`
+🎲 *Result:* {actual_show}
+
+🔮 *NEXT:* `{next_issue}`
+╔════════════════╗
+     🔥 {pred_show} 🔥
+╚════════════════╝
+💡 *Logic:* {reason}
+━━━━━━━━━━━━━━━━━━
+"""
+                    markup = types.InlineKeyboardMarkup()
+                    markup.add(types.InlineKeyboardButton("🛑 STOP BOT", callback_data="stop_auto"))
+                    
+                    # এখানে parse_mode='Markdown' দেওয়া হলো যাতে বোল্ড কাজ করে
+                    bot.send_message(chat_id, msg_text, parse_mode='Markdown', reply_markup=markup)
+                    
+                    last_processed_issue = issue
+                    last_predictions[chat_id] = pred_raw
                 
-                next_issue = int(issue) + 1
-                
-                # Premium Design (No Markdown to avoid crash)
-                msg_text = f"━━━━━━━━━━━━━━━━━━\n🆔 Issue: {issue}\n🎲 Result: {actual_show}\n\n🔮 NEXT: {next_issue}\n🔥 {pred_show} 🔥\n💡 Logic: {reason}\n━━━━━━━━━━━━━━━━━━"
-                
-                markup = types.InlineKeyboardMarkup()
-                markup.add(types.InlineKeyboardButton("🛑 STOP BOT", callback_data="stop_auto"))
-                
-                bot.send_message(chat_id, msg_text, reply_markup=markup)
-                
-                last_processed_issue = issue
-                last_predictions[chat_id] = pred_raw
+            else:
+                print("⚠️ API returned None (Blocked by server?)")
             
-            time.sleep(5)
-        except: time.sleep(5)
+            time.sleep(10) # ১০ সেকেন্ড পর পর চেক করবে
+        except Exception as e:
+            print(f"Loop Error: {e}")
+            time.sleep(10)
 
 # ==========================================
-# 🛡️ SUBSCRIPTION CHECK
+# 🛡️ HANDLERS
 # ==========================================
 def check_join(user_id):
     try:
@@ -138,24 +170,31 @@ def check_join(user_id):
         return False
     except: return False
 
-# ==========================================
-# 🤖 HANDLERS
-# ==========================================
 @bot.message_handler(commands=['start'])
 def start(m):
-    # স্ট্যাটাস ক্লিয়ার
-    active_users[m.chat.id] = False
+    active_users[m.chat.id] = False # রিসেট
     
-    first_name = m.from_user.first_name
-    welcome = f"👋 Hello {first_name}!\n\n💎 **Wingo VIP Predictor**\n\n📢 Channel: {CHANNEL_USERNAME}\n👑 Owner: {OWNER_USERNAME}\n\n⚠️ You must join our channel to use this bot."
+    # ইউজারনেমের _ এরর ফিক্স করতে replace করা হয়েছে
+    safe_channel = CHANNEL_USERNAME.replace("_", "\_")
+    safe_owner = OWNER_USERNAME.replace("_", "\_")
     
+    welcome = f"""
+👋 *Hello {m.from_user.first_name}!*
+
+💎 *Wingo VIP Predictor*
+
+📢 Channel: {safe_channel}
+👑 Owner: {safe_owner}
+
+⚠️ *You must join our channel to use this bot.*
+"""
     markup = types.InlineKeyboardMarkup()
     btn1 = types.InlineKeyboardButton("📢 Join Channel", url=f"https://t.me/{CHANNEL_USERNAME.replace('@', '')}")
     btn2 = types.InlineKeyboardButton("✅ Verified / Start", callback_data="check_join")
     markup.add(btn1)
     markup.add(btn2)
     
-    bot.send_message(m.chat.id, welcome, reply_markup=markup)
+    bot.send_message(m.chat.id, welcome, parse_mode='Markdown', reply_markup=markup)
 
 @bot.callback_query_handler(func=lambda call: True)
 def query(call):
@@ -169,7 +208,7 @@ def query(call):
             markup.add(types.InlineKeyboardButton("🚀 START AUTO SIGNALS", callback_data="start_auto"))
             markup.add(types.InlineKeyboardButton("📞 Contact Owner", url=f"https://t.me/{OWNER_USERNAME.replace('@', '')}"))
             
-            bot.send_message(chat_id, "✅ **Access Granted!**\nSelect an option below:", reply_markup=markup)
+            bot.send_message(chat_id, "✅ *Access Granted!*\nSelect an option below:", parse_mode='Markdown', reply_markup=markup)
         else:
             bot.answer_callback_query(call.id, "❌ Join Channel First!", show_alert=True)
             
@@ -192,9 +231,8 @@ def query(call):
 if __name__ == "__main__":
     threading.Thread(target=run_web).start()
     
-    # পুরোনো পেন্ডিং মেসেজ ক্লিয়ার (Spam Fix)
     try: bot.delete_webhook(drop_pending_updates=True)
     except: pass
     
-    print("✅ Ultimate Bot Started...")
+    print("✅ Bot Started on Render...")
     bot.infinity_polling(skip_pending=True)
